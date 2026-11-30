@@ -30,3 +30,22 @@ class AdminUserListOut(BaseModel):
 
 class AdminRoleUpdateRequest(BaseModel):
     role: str = Field(..., pattern="^(USER|ADMIN)$")
+
+
+class DailySignup(BaseModel):
+    date: str
+    count: int
+
+
+class AdminMeetingOut(BaseModel):
+    meeting_id: int
+    name: str
+    description: str | None
+    created_at: datetime
+
+
+class AdminMeetingListOut(BaseModel):
+    items: list[AdminMeetingOut]
+    total: int
+    page: int
+    page_size: int
