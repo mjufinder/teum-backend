@@ -26,6 +26,11 @@ from app.repositories.notice_repository import NoticeRepository
 from app.repositories.notice_comment_repository import NoticeCommentRepository
 from app.repositories.timetable_repository import TimetableRepository
 from app.repositories.recommendation_repository import RecommendationRepository
+from app.repositories.admin_repository import AdminRepository
+
+
+def get_admin_repository(db: Client = Depends(get_supabase)) -> AdminRepository:
+    return AdminRepository(db)
 
 
 def get_recommendation_repository(db: Client = Depends(get_supabase)) -> RecommendationRepository:
