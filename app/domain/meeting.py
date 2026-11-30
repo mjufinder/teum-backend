@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from app.repositories.meeting_repository import MeetingRepository
 
@@ -102,6 +102,21 @@ class Meeting:
         )
         return cls._from_row(row, repo)
 
+    def update_info(self, *, name: str | None = None, description: str | None = None) -> None:
+        """모임 이름/설명 수정 → updateInfo():void.
+
+        식별 정보 변경이라 재계산(needs_recalc)과는 무관하다.
+        """
+        changes: dict = {}
+        if name is not None:
+            self.name = name
+            changes["name"] = name
+        if description is not None:
+            self.description = description
+            changes["description"] = description
+        if changes:
+            self._repo.update(self.meeting_id, changes)
+
     def update_conditions(
         self,
         *,
@@ -112,33 +127,35 @@ class Meeting:
     ) -> None:
         """공강 탐색 조건 수정 → updateConditions():void.
 
-        조건이 바뀌면 재계산이 필요하므로 needs_recalc 를 켠다.
+        전달된 필드만 변경하고, 조건이 바뀌었으므로 needs_recalc 를 켠다.
+        (DB 에서 복원된 객체의 시각 필드는 문자열일 수 있어, 전달값만 직렬화한다)
         """
+        changes: dict = {}
         if search_start_time is not None:
             self.search_start_time = search_start_time
+            changes["search_start_time"] = search_start_time.isoformat()
         if search_end_time is not None:
             self.search_end_time = search_end_time
+            changes["search_end_time"] = search_end_time.isoformat()
         if travel_buffer_min is not None:
             self.travel_buffer_min = travel_buffer_min
+            changes["travel_buffer_min"] = travel_buffer_min
         if min_duration_min is not None:
             self.min_duration_min = min_duration_min
-        self.needs_recalc = True
+            changes["min_duration_min"] = min_duration_min
 
-        self._repo.update(
-            self.meeting_id,
-            {
-                "search_start_time": self.search_start_time.isoformat(),
-                "search_end_time": self.search_end_time.isoformat(),
-                "travel_buffer_min": self.travel_buffer_min,
-                "min_duration_min": self.min_duration_min,
-                "needs_recalc": True,
-            },
-        )
+        self.needs_recalc = True
+        changes["needs_recalc"] = True
+        self._repo.update(self.meeting_id, changes)
 
     def create_invite(self) -> str:
-        """초대 코드 발급 → createInvite():String. 7일 유효."""
+        """초대 코드 발급 → createInvite():String. 7일 유효.
+
+        이미 코드가 있으면 새 코드로 바꿔 이전 링크를 무효화한다.
+        timestamptz 컬럼에 저장하므로 UTC 기준 시각을 쓴다.
+        """
         self.invite_code = secrets.token_urlsafe(8)
-        self.invite_expires_at = datetime.now() + self.INVITE_TTL
+        self.invite_expires_at = datetime.now(timezone.utc) + self.INVITE_TTL
         self._repo.update(
             self.meeting_id,
             {
@@ -147,6 +164,33 @@ class Meeting:
             },
         )
         return self.invite_code
+
+    def revoke_invite(self) -> None:
+        """초대 링크 끊기. 코드와 만료 시각을 지워 기존 링크로 참가할 수 없게 한다."""
+        self.invite_code = None
+        self.invite_expires_at = None
+        self._repo.update(
+            self.meeting_id, {"invite_code": None, "invite_expires_at": None}
+        )
+
+    def invite_expiry(self) -> datetime | None:
+        """초대 만료 시각을 UTC datetime 으로 돌려준다. 코드가 없으면 None."""
+        if self.invite_code is None or self.invite_expires_at is None:
+            return None
+        expires = self.invite_expires_at
+        if not isinstance(expires, datetime):
+            # Supabase 는 timestamptz 를 ISO 문자열로 돌려준다.
+            expires = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        return expires
+
+    def is_invite_valid(self, now: datetime | None = None) -> bool:
+        """초대 코드가 있고 아직 만료되지 않았는지 확인한다."""
+        expires = self.invite_expiry()
+        if expires is None:
+            return False
+        return (now or datetime.now(timezone.utc)) < expires
 
     def on_member_joined(self):
         """팀원 합류 시 공강 재계산 트리거 → onMemberJoined():MATCHING_RUN.
