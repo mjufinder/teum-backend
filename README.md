@@ -1,3 +1,6 @@
+서비스 중인 URL :
+https://mju-teum.kro.kr/
+
 # teum-backend
 
 teum (mjufinder) 프로젝트의 백엔드 API 서버입니다.
@@ -15,6 +18,10 @@ teum (mjufinder) 프로젝트의 백엔드 API 서버입니다.
 - Python 3.11+
 - **Docker Desktop** (로컬 Supabase 실행용)
 - **Supabase CLI** — `brew install supabase/tap/supabase`
+
+## 요구사항 명세서
+
+https://docs.google.com/spreadsheets/d/1VzEOfQZ8Nt5lVCFQjMmQyNrUs_mrJ4oEpZrA5NBR-Fk/edit?usp=sharing
 
 ## 시작하기
 
